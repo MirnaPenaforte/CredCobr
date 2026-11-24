@@ -64,3 +64,12 @@ Nomes abaixo são **exatamente os cabeçalhos da planilha** e orientam a impleme
 6. Reconciliar contagem de linhas, clientes distintos e indicadores monetários por cliente entre a nova view e uma extração da mesma data. A planilha de referência não serve como total permanente, pois a base poderá mudar.
 
 **Conclusão da Sprint 1:** contrato de entrada, granularidade observada e casos de validação definidos exclusivamente pela planilha. A implementação das Sprints 2 a 4 pode avançar com a planilha e testes sintéticos. A comparação com a view e qualquer ajuste de mapeamento ficam para a Sprint 5.
+
+## Implementação da Sprint 2
+
+- `apps.credits` armazena posições de crédito em `CreditSnapshot` e `CreditRecord`, sem alterar `Customer`, `Receivable` ou a coleta de boletos. A linha da planilha é preservada por `source_row`, inclusive quando o mesmo cliente tem dois vendedores.
+- `SpreadsheetCreditSource` valida o cabeçalho e converte as 12 colunas para um contrato interno (`CreditRow`). O serviço de carga aceita esse contrato, de modo que a futura leitura da view possa fornecer os mesmos registros sem mudar a API de consulta.
+- A carga valida a planilha inteira antes de ativar uma nova posição e faz a troca em transação. Uma carga inválida mantém a posição anterior. A planilha não é copiada para o repositório.
+- `python manage.py load_credit_spreadsheet /caminho/Relacao_Clientes.xlsx` carrega a planilha no banco configurado para o processo. No Docker, o caminho informado precisa existir **dentro do contêiner web**.
+- Endpoints somente de leitura para Administrador e Gestor: `GET /api/credits/` (50 linhas por página, máximo 100), `GET /api/credits/<id>/` e `GET /api/credits/status/`. O status informa a hora de carregamento, não uma data de referência de negócio.
+- A lista aceita `q` (código, razão social ou documento), `seller`, `supervisor`, `establishment`, `page`, `page_size` e `ordering`. A ordenação aceita os campos de cliente, limites, atraso, compra, vendedor e supervisor; prefixo `-` inverte a ordem. Ainda não há filtro por UF porque a planilha permite vários estados por cliente sem um campo de escopo inequívoco.

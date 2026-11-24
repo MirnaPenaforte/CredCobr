@@ -31,6 +31,7 @@ INSTALLED_APPS = [
     "apps.companies",
     "apps.customers",
     "apps.receivables",
+    "apps.credits",
     "apps.imports",
     "apps.collections",
     "apps.audit",

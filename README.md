@@ -163,3 +163,4 @@ O repositório ignora arquivos de ambiente, bancos locais, mídia, relatórios g
 
 Consulte [docs/import-layout.md](docs/import-layout.md) para o formato esperado das importações.
 O contrato de dados planejado para o relatório de créditos está em [docs/relatorio-creditos-contrato.md](docs/relatorio-creditos-contrato.md).
+Para carregar a planilha de referência no banco local, execute `python manage.py load_credit_spreadsheet /caminho/Relacao_Clientes.xlsx`. A consulta de créditos fica disponível em `/api/credits/` após a carga; a tela de visualização será adicionada na Sprint 3.
