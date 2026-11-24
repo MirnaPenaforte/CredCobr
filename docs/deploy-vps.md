@@ -73,6 +73,14 @@ Ao concluir, esse usuário recebe automaticamente o papel **Administrador**
 e pode entrar em `https://SEU-DOMINIO/accounts/login/`. O endereço
 `/users/` permite gerenciar outros usuários.
 
+Se precisar redefinir a senha desse superusuário depois, execute na VPS:
+
+```bash
+docker compose -f compose.production.yml exec web python manage.py changepassword admin
+```
+
+Substitua `admin` pelo nome de usuário criado. O comando solicita a nova senha e sua confirmação no terminal.
+
 Informe um e-mail real para o Administrador caso ele deva receber relatórios.
 Como o banco começa sem dados de clientes ou títulos, os estados CE/BA/PE
 só aparecem para seleção após a primeira importação feita na VPS. Depois

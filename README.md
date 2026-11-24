@@ -107,6 +107,16 @@ docker compose up --build
 
 O Compose disponibiliza aplicação web, PostgreSQL, Redis, worker Celery e agendador. Os volumes de relatórios e importações são persistidos fora do código versionado.
 
+### Redefinir a senha do superusuário
+
+Se necessário, execute no diretório do projeto, com o serviço `web` ativo:
+
+```bash
+docker compose exec web python manage.py changepassword admin
+```
+
+Substitua `admin` pelo nome do superusuário desejado. O comando solicita a nova senha e sua confirmação no terminal; a senha não aparece enquanto é digitada. Para uma instalação sem Docker, use `python manage.py changepassword admin` no ambiente Python do projeto.
+
 Para implantação em VPS própria, consulte [docs/deploy-vps.md](docs/deploy-vps.md).
 Use o Compose de produção indicado nesse guia; o Compose padrão e seu override
 são para o ambiente local.
@@ -152,3 +162,4 @@ O repositório ignora arquivos de ambiente, bancos locais, mídia, relatórios g
 ## Documentação adicional
 
 Consulte [docs/import-layout.md](docs/import-layout.md) para o formato esperado das importações.
+O contrato de dados planejado para o relatório de créditos está em [docs/relatorio-creditos-contrato.md](docs/relatorio-creditos-contrato.md).

@@ -5,6 +5,19 @@ if (menuToggle) menuToggle.addEventListener('click', () => {
   menuToggle.setAttribute('aria-expanded', String(open));
 });
 
+document.querySelectorAll('[data-password-toggle]').forEach((button) => {
+  const input = document.getElementById(button.getAttribute('aria-controls'));
+  if (!input) return;
+  button.addEventListener('click', () => {
+    const visible = input.type === 'password';
+    input.type = visible ? 'text' : 'password';
+    button.setAttribute('aria-pressed', String(visible));
+    button.setAttribute('aria-label', visible ? 'Ocultar senha' : 'Mostrar senha');
+    button.title = visible ? 'Ocultar senha' : 'Mostrar senha';
+    button.classList.toggle('is-visible', visible);
+  });
+});
+
 window.renderGroupsChart = (groups) => {
   const canvas = document.querySelector('#groups-chart');
   if (!canvas || !window.Chart) return;

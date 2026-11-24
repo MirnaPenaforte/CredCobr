@@ -4,6 +4,20 @@
 <section class="auth-card" aria-labelledby="login-title">
   <h1 id="login-title">Entrar</h1>
   {% if form.errors %}<div class="alert alert-error" role="alert">Usuario ou senha invalidos.</div>{% endif %}
-  <form method="post" data-prevent-double-submit>{% csrf_token %}{{ form.as_p }}<button class="btn btn-primary" type="submit">Acessar</button></form>
+  <form method="post" data-prevent-double-submit>
+    {% csrf_token %}
+    <p>{{ form.username.label_tag }}{{ form.username }}{{ form.username.errors }}</p>
+    <div class="auth-field">
+      {{ form.password.label_tag }}
+      <div class="password-input-wrap">
+        {{ form.password }}
+        <button type="button" class="password-visibility-toggle" data-password-toggle aria-label="Mostrar senha" aria-pressed="false" aria-controls="id_password" title="Mostrar senha">
+          <svg data-eye-icon viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </div>
+      {{ form.password.errors }}
+    </div>
+    <button class="btn btn-primary" type="submit">Acessar</button>
+  </form>
 </section>
 {% endblock %}
