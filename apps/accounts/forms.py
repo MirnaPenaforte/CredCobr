@@ -1,5 +1,6 @@
 from django import forms
 from django.contrib.auth.forms import SetPasswordForm, UserCreationForm
+from django.contrib.auth.password_validation import password_validators_help_text_html
 from apps.companies.models import State
 
 from .models import User
@@ -51,5 +52,33 @@ class UserUpdateForm(forms.ModelForm):
 
 
 class UserPasswordForm(SetPasswordForm):
-    new_password1 = forms.CharField(label="Nova senha", widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+    new_password1 = forms.CharField(label="Nova senha", widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}), help_text=password_validators_help_text_html())
     new_password2 = forms.CharField(label="Confirme a nova senha", widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+
+
+class PasswordRecoveryRequestForm(forms.Form):
+    username = forms.CharField(
+        label="Usuário", max_length=150,
+        widget=forms.TextInput(attrs={"autocomplete": "username", "autocapitalize": "none"}),
+    )
+    email = forms.EmailField(
+        label="E-mail", widget=forms.EmailInput(attrs={"autocomplete": "email"}),
+    )
+
+
+class PasswordRecoveryCodeForm(forms.Form):
+    code = forms.RegexField(
+        label="Código de 4 dígitos", regex=r"^\d{4}$", max_length=4,
+        error_messages={"invalid": "Informe os quatro dígitos recebidos por e-mail."},
+        widget=forms.TextInput(attrs={"inputmode": "numeric", "autocomplete": "one-time-code", "maxlength": "4"}),
+    )
+
+
+class PasswordRecoverySetPasswordForm(SetPasswordForm):
+    new_password1 = forms.CharField(
+        label="Nova senha", widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
+        help_text=password_validators_help_text_html(),
+    )
+    new_password2 = forms.CharField(
+        label="Confirme a nova senha", widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
+    )

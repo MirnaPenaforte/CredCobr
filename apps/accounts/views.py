@@ -1,17 +1,85 @@
 from django.contrib import messages
+from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db.models.deletion import ProtectedError
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_http_methods, require_POST
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 
 from apps.audit.services import record_audit
 from apps.notifications.tasks import send_user_reports
 
-from .forms import UserCreateForm, UserPasswordForm, UserUpdateForm
+from .forms import (
+    PasswordRecoveryCodeForm, PasswordRecoveryRequestForm, PasswordRecoverySetPasswordForm,
+    UserCreateForm, UserPasswordForm, UserUpdateForm,
+)
 from .models import User
 from .permissions import is_administrator
+from .recovery import (
+    get_verified_recovery_user, reset_password_after_verification,
+    send_recovery_code, verify_recovery_code,
+)
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def password_recovery_request(request):
+    form = PasswordRecoveryRequestForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        request.session.pop("password_recovery_verified_id", None)
+        user = User.objects.filter(username=form.cleaned_data["username"], is_active=True).first()
+        if not user or user.email.casefold() != form.cleaned_data["email"].casefold():
+            form.add_error("email", "O e-mail informado diverge do cadastro. Confira e corrija.")
+            return render(request, "registration/password_recovery_request.html", {"form": form})
+        challenge = send_recovery_code(user)
+        if challenge:
+            request.session.cycle_key()
+            request.session["password_recovery_id"] = str(challenge.pk)
+        messages.info(request, "Se os dados corresponderem a uma conta ativa, enviaremos um código de recuperação.")
+        return redirect("password-recovery-confirm")
+    return render(request, "registration/password_recovery_request.html", {"form": form})
+
+
+@never_cache
+@sensitive_post_parameters("code")
+@require_http_methods(["GET", "POST"])
+def password_recovery_confirm(request):
+    challenge_id = request.session.get("password_recovery_id")
+    form = PasswordRecoveryCodeForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        if verify_recovery_code(challenge_id, form.cleaned_data["code"]):
+            request.session.cycle_key()
+            request.session["password_recovery_verified_id"] = challenge_id
+            return redirect("password-recovery-new-password")
+        form.add_error("code", "Código inválido, expirado ou já utilizado. Solicite outro código se necessário.")
+    return render(request, "registration/password_recovery_confirm.html", {"form": form})
+
+
+@never_cache
+@sensitive_post_parameters("new_password1", "new_password2")
+@require_http_methods(["GET", "POST"])
+def password_recovery_new_password(request):
+    challenge_id = request.session.get("password_recovery_verified_id")
+    if not challenge_id or challenge_id != request.session.get("password_recovery_id"):
+        return redirect("password-recovery-request")
+    user = get_verified_recovery_user(challenge_id)
+    if user is None:
+        request.session.pop("password_recovery_verified_id", None)
+        return redirect("password-recovery-request")
+    form = PasswordRecoverySetPasswordForm(user, request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        if reset_password_after_verification(challenge_id, form.cleaned_data["new_password1"]):
+            request.session.pop("password_recovery_verified_id", None)
+            request.session.pop("password_recovery_id", None)
+            logout(request)
+            messages.success(request, "Senha alterada. Entre com a nova senha.")
+            return redirect("login")
+        request.session.pop("password_recovery_verified_id", None)
+        return redirect("password-recovery-request")
+    return render(request, "registration/password_recovery_new_password.html", {"form": form})
 
 
 def administrator_required(view):
