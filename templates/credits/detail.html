@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Crédito de {{ record.customer_name }} | CRED-COBR{% endblock %}
+{% block content %}
+<div class="page-heading credit-heading">
+  <div>
+    <p class="eyebrow">DETALHE DO CRÉDITO</p>
+    <h1>{{ record.customer_name }}</h1>
+    <p class="muted">Código {{ record.customer_code }} · Posição carregada em {{ record.snapshot.imported_at|date:"d/m/Y" }} às {{ record.snapshot.imported_at|date:"H:i" }}</p>
+  </div>
+  <div class="credit-detail-actions">
+    <a class="btn btn-primary" href="{% url 'credit-detail-pdf' record.pk %}">Baixar PDF do cliente</a>
+    <a class="btn btn-quiet" href="{% url 'credit-list' %}{% if return_query_string %}?{{ return_query_string }}{% endif %}">Voltar à lista</a>
+  </div>
+</div>
+
+<section class="credit-metrics" aria-label="Indicadores de crédito">
+  <article class="metric-card"><span>Limite de Crédito</span><strong>{% if record.credit_limit is None %}—{% else %}R$ {{ record.credit_limit|floatformat:"2g" }}{% endif %}</strong></article>
+  <article class="metric-card"><span>Limite Disponível</span><strong class="{% if record.available_limit < 0 %}credit-negative{% endif %}">{% if record.available_limit is None %}—{% else %}R$ {{ record.available_limit|floatformat:"2g" }}{% endif %}</strong></article>
+  <article class="metric-card"><span>Qtd. Parcelas Atrasadas</span><strong>{{ record.overdue_title_count }}</strong></article>
+  <article class="metric-card"><span>Média Dias Atraso</span><strong>{{ record.average_overdue_days|floatformat:"-6g" }} dias</strong></article>
+</section>
+
+<section class="panel" aria-labelledby="credit-details-title">
+  <h2 id="credit-details-title">Dados do cliente e da equipe</h2>
+  <dl class="credit-details">
+    <div><dt>Cod. Cliente</dt><dd>{{ record.customer_code }}</dd></div>
+    <div><dt>Razão Social</dt><dd>{{ record.customer_name }}</dd></div>
+    <div><dt>CNPJ</dt><dd>{{ record.document|default:"—" }}</dd></div>
+    <div><dt>Cod. Estabelecimento</dt><dd>{{ record.establishment_code|default:"—" }}</dd></div>
+    <div><dt>Estabelecimento</dt><dd>{{ record.establishments|default:"—" }}</dd></div>
+    <div><dt>Maior Valor Compra</dt><dd>R$ {{ record.largest_purchase|floatformat:"2g" }}</dd></div>
+    <div><dt>Data Última Compra</dt><dd>{{ record.last_purchase|date:"d/m/Y"|default:"—" }}</dd></div>
+    <div><dt>Cod. Vendedor</dt><dd>{{ record.seller|default:"—" }}</dd></div>
+    <div><dt>Cod. Supervisor</dt><dd>{{ record.supervisor_code|default:"—" }}</dd></div>
+    <div><dt>Supervisor</dt><dd>{{ record.supervisor }}</dd></div>
+    <div><dt>Maior Atraso (Dias)</dt><dd>{{ record.largest_overdue_days|default_if_none:"—" }}</dd></div>
+  </dl>
+</section>
+
+{% if other_associations %}
+<section class="panel" aria-labelledby="credit-associations-title">
+  <h2 id="credit-associations-title">Outras equipes vinculadas ao cliente</h2>
+  <p class="muted">Confira os indicadores de cada linha antes de somar valores de um mesmo cliente.</p>
+  <div class="table-wrap credit-associations-wrap">
+    <table class="credit-associations-table">
+      <thead><tr><th>Cod. Estabelecimento</th><th>Cod. Vendedor</th><th>Supervisor</th><th>Ação</th></tr></thead>
+      <tbody>
+      {% for item in other_associations %}
+      <tr>
+        <td>{{ item.establishment_code|default:"—" }}</td>
+        <td>{{ item.seller|default:"—" }}</td>
+        <td>{{ item.supervisor|default:"—" }}</td>
+        <td><button class="credit-association-link" type="button" aria-expanded="false" aria-controls="credit-association-{{ item.pk }}" data-association-toggle>Ver associação</button></td>
+      </tr>
+      <tr id="credit-association-{{ item.pk }}" class="credit-association-row" hidden>
+        <td colspan="4"><dl class="credit-details credit-association-details">
+        <div><dt>Cod. Cliente</dt><dd>{{ item.customer_code }}</dd></div>
+        <div><dt>Razão Social</dt><dd>{{ item.customer_name }}</dd></div>
+        <div><dt>CNPJ</dt><dd>{{ item.document|default:"—" }}</dd></div>
+        <div><dt>Cod. Estabelecimento</dt><dd>{{ item.establishment_code|default:"—" }}</dd></div>
+        <div><dt>Estabelecimento</dt><dd>{{ item.establishments|default:"—" }}</dd></div>
+        <div><dt>Limite de Crédito</dt><dd>{% if item.credit_limit is None %}—{% else %}R$ {{ item.credit_limit|floatformat:"2g" }}{% endif %}</dd></div>
+        <div><dt>Limite Disponível</dt><dd class="{% if item.available_limit < 0 %}credit-negative{% endif %}">{% if item.available_limit is None %}—{% else %}R$ {{ item.available_limit|floatformat:"2g" }}{% endif %}</dd></div>
+        <div><dt>Cod. Vendedor</dt><dd>{{ item.seller|default:"—" }}</dd></div>
+        <div><dt>Cod. Supervisor</dt><dd>{{ item.supervisor_code|default:"—" }}</dd></div>
+        <div><dt>Supervisor</dt><dd>{{ item.supervisor|default:"—" }}</dd></div>
+        <div><dt>Qtd. Parcelas Atrasadas</dt><dd>{{ item.overdue_title_count }}</dd></div>
+        <div><dt>Média Dias Atraso</dt><dd>{{ item.average_overdue_days|floatformat:"-6g" }} dias</dd></div>
+        <div><dt>Maior Atraso (Dias)</dt><dd>{{ item.largest_overdue_days|default_if_none:"—" }}</dd></div>
+        <div><dt>Maior Valor Compra</dt><dd>R$ {{ item.largest_purchase|floatformat:"2g" }}</dd></div>
+        <div><dt>Data Última Compra</dt><dd>{{ item.last_purchase|date:"d/m/Y"|default:"—" }}</dd></div>
+        </dl></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/credit_detail.js' %}" type="module"></script>{% endblock %}

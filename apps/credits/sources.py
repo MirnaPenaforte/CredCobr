@@ -22,15 +22,18 @@ class CreditRow:
     customer_code: str
     customer_name: str
     document: str
-    credit_limit: Decimal
-    available_limit: Decimal
+    credit_limit: Decimal | None
+    available_limit: Decimal | None
     overdue_title_count: int
-    average_overdue_days: int
+    average_overdue_days: Decimal
     largest_purchase: Decimal
     last_purchase: date | None
     seller: str
     supervisor: str
     establishments: str
+    establishment_code: str = ""
+    supervisor_code: str = ""
+    largest_overdue_days: int | None = None
 
 
 class CreditSource(Protocol):
@@ -113,7 +116,7 @@ class SpreadsheetCreditSource:
                     credit_limit=_money(data["Limite_Credito"], "Limite_Credito", row_number),
                     available_limit=_money(data["Limite_Disponivel"], "Limite_Disponivel", row_number, allow_negative=True),
                     overdue_title_count=_count(data["Qtd_Titulos_Atrasados"], "Qtd_Titulos_Atrasados", row_number),
-                    average_overdue_days=_count(data["Atraso_Medio_Dias"], "Atraso_Medio_Dias", row_number),
+                    average_overdue_days=Decimal(_count(data["Atraso_Medio_Dias"], "Atraso_Medio_Dias", row_number)),
                     largest_purchase=_money(data["Maior_Compra"], "Maior_Compra", row_number),
                     last_purchase=_date(data["Ultima_Compra"], row_number),
                     seller=_text(data["Vendedor"], "Vendedor", row_number),

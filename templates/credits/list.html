@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Créditos | CRED-COBR{% endblock %}
+{% block content %}
+<div class="page-heading credit-heading">
+  <div>
+    <p class="eyebrow">CONSULTA DE CRÉDITOS</p>
+    <h1>Relatório de créditos</h1>
+    {% if snapshot %}
+      <p class="muted">Posição carregada em {{ snapshot.imported_at|date:"d/m/Y" }} às {{ snapshot.imported_at|date:"H:i" }}. Este horário indica a carga, não a data-base dos dados.</p>
+    {% else %}
+      <p class="muted">A posição de créditos ainda não foi carregada.</p>
+    {% endif %}
+  </div>
+</div>
+
+{% if snapshot %}
+<form class="filter-bar credit-filters" method="get" action="{% url 'credit-list' %}" data-credit-autocomplete data-options-url="{% url 'credit-filter-options' %}" aria-label="Filtros de créditos">
+  <div class="credit-filter-field">
+    <label for="credit-q">Pesquisa</label>
+    <div class="credit-autocomplete">
+      <input id="credit-q" type="search" name="q" value="{{ filters.q }}" placeholder="Código, razão social ou CNPJ" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="credit-q-options" data-credit-suggest>
+      <div id="credit-q-options" class="credit-suggestions" role="listbox" hidden></div>
+    </div>
+  </div>
+  <div class="credit-filter-field">
+    <label for="credit-seller">Cód. vendedor</label>
+    <div class="credit-autocomplete">
+      <input id="credit-seller" type="search" name="seller" value="{{ filters.seller }}" placeholder="Digite para buscar" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="credit-seller-options" data-credit-suggest>
+      <div id="credit-seller-options" class="credit-suggestions" role="listbox" hidden></div>
+    </div>
+  </div>
+  <div class="credit-filter-field">
+    <label for="credit-supervisor">Supervisor ou cód. supervisor</label>
+    <div class="credit-autocomplete">
+      <input id="credit-supervisor" type="search" name="supervisor" value="{{ filters.supervisor }}" placeholder="Nome ou código" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="credit-supervisor-options" data-credit-suggest>
+      <div id="credit-supervisor-options" class="credit-suggestions" role="listbox" hidden></div>
+    </div>
+  </div>
+  <div class="credit-filter-field">
+    <label for="credit-establishment">Estabelecimento</label>
+    <div class="credit-autocomplete">
+      <input id="credit-establishment" type="search" name="establishment" value="{{ filters.establishment }}" placeholder="Digite para buscar" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="credit-establishment-options" data-credit-suggest>
+      <div id="credit-establishment-options" class="credit-suggestions" role="listbox" hidden></div>
+    </div>
+  </div>
+  <label>Ordenar por
+    <select name="ordering">
+      <option value="customer_name" {% if filters.ordering == "customer_name" or not filters.ordering %}selected{% endif %}>Razão social (A–Z)</option>
+      <option value="-customer_name" {% if filters.ordering == "-customer_name" %}selected{% endif %}>Razão social (Z–A)</option>
+      <option value="-credit_limit" {% if filters.ordering == "-credit_limit" %}selected{% endif %}>Maior limite de crédito</option>
+      <option value="credit_limit" {% if filters.ordering == "credit_limit" %}selected{% endif %}>Menor limite de crédito</option>
+      <option value="-available_limit" {% if filters.ordering == "-available_limit" %}selected{% endif %}>Maior limite disponível</option>
+      <option value="available_limit" {% if filters.ordering == "available_limit" %}selected{% endif %}>Menor limite disponível</option>
+      <option value="-overdue_title_count" {% if filters.ordering == "-overdue_title_count" %}selected{% endif %}>Mais parcelas atrasadas</option>
+      <option value="-last_purchase" {% if filters.ordering == "-last_purchase" %}selected{% endif %}>Compra mais recente</option>
+    </select>
+  </label>
+  <div class="credit-filter-actions">
+    <button class="btn btn-primary" type="submit">Aplicar</button>
+    <button class="btn btn-primary" type="submit" formaction="{% url 'credit-export' %}" formmethod="get" data-credit-export>Exportar XLSX</button>
+    <a class="btn btn-quiet" href="{% url 'credit-list' %}">Limpar</a>
+  </div>
+  <p class="credit-filter-help">Clique em um campo para ver todas as opções disponíveis com os demais filtros. Ao selecionar ou concluir um filtro, os resultados são atualizados automaticamente.</p>
+</form>
+
+<section class="panel credit-list-panel" aria-labelledby="credit-results-title">
+  <div class="panel-heading credit-results-heading">
+    <div><p class="eyebrow">POSIÇÃO ATUAL</p><h2 id="credit-results-title">Clientes e equipes comerciais</h2></div>
+    <span class="credit-count" data-credit-total="{{ page.paginator.count }}">{{ page.paginator.count }} linha{{ page.paginator.count|pluralize }}</span>
+  </div>
+  <p class="credit-scroll-hint">Deslize para os lados para ver as colunas e role para baixo para carregar mais linhas.</p>
+  <div class="table-wrap credit-table-wrap">
+    <table class="credit-table">
+      <thead><tr><th>Cod. Cliente</th><th>Razão Social</th><th>CNPJ</th><th>Cod. Estabelecimento</th><th>Estabelecimento</th><th>Limite de Crédito</th><th>Limite Disponível</th><th>Cod. Vendedor</th><th>Cod. Supervisor</th><th>Supervisor</th><th>Qtd. Parcelas Atrasadas</th><th>Média Dias Atraso</th><th>Maior Atraso (Dias)</th><th>Maior Valor Compra</th><th>Data Última Compra</th><th>Ação</th></tr></thead>
+      <tbody>
+      {% for item in page %}
+        <tr>
+          <td>{{ item.customer_code }}</td>
+          <td><a class="credit-customer-name" title="{{ item.customer_name }}" href="{% url 'credit-detail' item.pk %}{% if detail_query_string %}?{{ detail_query_string }}{% endif %}">{{ item.customer_name }}</a></td>
+          <td>{{ item.document|default:"—" }}</td>
+          <td>{{ item.establishment_code }}</td>
+          <td>{{ item.establishments|default:"—" }}</td>
+          <td>{% if item.credit_limit is None %}—{% else %}R$ {{ item.credit_limit|floatformat:"2g" }}{% endif %}</td>
+          <td class="{% if item.available_limit < 0 %}credit-negative{% endif %}">{% if item.available_limit is None %}—{% else %}R$ {{ item.available_limit|floatformat:"2g" }}{% endif %}</td>
+          <td>{{ item.seller|default:"—" }}</td>
+          <td>{{ item.supervisor_code|default:"—" }}</td>
+          <td>{{ item.supervisor|default:"—" }}</td>
+          <td>{{ item.overdue_title_count }}</td>
+          <td>{{ item.average_overdue_days|floatformat:"-6g" }} dias</td>
+          <td>{{ item.largest_overdue_days|default_if_none:"—" }}</td>
+          <td>R$ {{ item.largest_purchase|floatformat:"2g" }}</td>
+          <td>{{ item.last_purchase|date:"d/m/Y"|default:"—" }}</td>
+          <td><a class="btn btn-quiet" href="{% url 'credit-detail' item.pk %}{% if detail_query_string %}?{{ detail_query_string }}{% endif %}">Ver</a></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="16" class="empty">Nenhum crédito encontrado para os filtros selecionados.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page.paginator.count %}
+  <nav class="pagination credit-pagination" aria-label="Páginas do relatório de créditos">
+    {% if page.has_previous %}<a href="?{% if query_string %}{{ query_string }}&amp;{% endif %}page={{ page.previous_page_number }}">Anterior</a>{% else %}<span></span>{% endif %}
+    <span>Página {{ page.number }} de {{ page.paginator.num_pages }}</span>
+    {% if page.has_next %}<a data-credit-next href="?{% if query_string %}{{ query_string }}&amp;{% endif %}page={{ page.next_page_number }}">Próxima</a>{% else %}<span></span>{% endif %}
+  </nav>
+  <p class="credit-load-status" role="status" aria-live="polite"></p>
+  {% endif %}
+</section>
+{% else %}
+<section class="panel credit-empty-state">
+  <h2>Nenhum dado de crédito disponível</h2>
+  <p class="muted">A consulta ficará disponível após o carregamento da posição de créditos.</p>
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/credits.js' %}?v=20261202-3" type="module"></script>{% endblock %}

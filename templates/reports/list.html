@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}Relatórios | CRED-COBR{% endblock %}
+{% block title %}Relatórios de cobrança | CRED-COBR{% endblock %}
 {% block content %}
-<div class="page-heading"><div><p class="eyebrow">RELATÓRIOS POR ESTADO</p><h1>Relatórios gerais</h1><p class="muted">Um relatório de boletos vencidos e um de boletos a vencer para CE, BA e PE (Nova + Multi).</p></div></div>
+<div class="page-heading"><div><p class="eyebrow">RELATÓRIOS POR ESTADO</p><h1>Relatórios de cobrança</h1><p class="muted">Um relatório de boletos vencidos e um de boletos a vencer para CE, BA e PE (Nova + Multi).</p></div></div>
 
 <form class="filter-bar report-filter-bar" method="get" aria-label="Filtros dos relatórios">
     <div class="filter-field">
@@ -22,7 +22,7 @@
   </div>
 </form>
 
-<section class="panel"><div class="panel-heading"><div><p class="eyebrow">DISPONÍVEIS</p><h2>Relatórios gerais por estado</h2></div></div><div class="table-wrap"><table><thead><tr><th>Estado</th><th>Tipo</th><th>Data-base</th><th>Boletos</th><th>Situação</th><th>Ação</th></tr></thead><tbody>
+<section class="panel"><div class="panel-heading"><div><p class="eyebrow">DISPONÍVEIS</p><h2>Relatórios de cobrança por estado</h2></div></div><div class="table-wrap"><table><thead><tr><th>Estado</th><th>Tipo</th><th>Data-base</th><th>Boletos</th><th>Situação</th><th>Ação</th></tr></thead><tbody>
 {% for report in reports %}<tr><td><strong>{{ report.state.code }}</strong></td><td>{{ report.type_label }}</td><td>{{ report.report_date|date:"d/m/Y" }}</td><td>{{ report.rows_processed }}</td><td><span class="status status-{{ report.status }}">{{ report.get_status_display }}</span></td><td>{% if report.status == "completed" and report.file_path %}<a class="btn btn-quiet" href="{% url 'report-download' report.pk %}">Baixar</a>{% else %}—{% endif %}</td></tr>
 {% empty %}<tr><td colspan="6" class="empty">Nenhum relatório encontrado para os filtros selecionados.</td></tr>{% endfor %}
 </tbody></table></div></section>

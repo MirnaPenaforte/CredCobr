@@ -10,11 +10,14 @@ from .sources import CreditSource
 
 
 def activate_credit_snapshot(
-    source: CreditSource, *, source_name: str, checksum: str,
+    source: CreditSource, *, source_name: str, checksum: str | None = None,
     source_kind: str = CreditSnapshot.Source.SPREADSHEET,
 ) -> CreditSnapshot:
     """Validate the complete source before atomically replacing the active position."""
     rows = source.read_rows()
+    checksum = checksum or getattr(source, "checksum", "")
+    if not checksum:
+        raise ValueError("A origem de créditos não forneceu um identificador de conteúdo")
     with transaction.atomic():
         current = CreditSnapshot.objects.select_for_update().filter(is_active=True).first()
         if current and current.checksum == checksum:

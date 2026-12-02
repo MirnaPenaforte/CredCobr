@@ -1,20 +1,18 @@
-from django.db.models import Q
 from rest_framework import generics, permissions
 from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import CreditRecord, CreditSnapshot
+from .models import CreditSnapshot
+from .permissions import can_view_credits
+from .query import credit_filter_suggestions, credit_records
 from .serializers import CreditRecordSerializer
 
 
 class CreditViewerPermission(permissions.BasePermission):
     def has_permission(self, request, view):
-        return bool(
-            request.user.is_authenticated
-            and (request.user.is_superuser or request.user.role in {"administrator", "manager"})
-        )
+        return can_view_credits(request.user)
 
 
 class CreditPagination(PageNumberPagination):
@@ -23,39 +21,14 @@ class CreditPagination(PageNumberPagination):
     max_page_size = 100
 
 
-ORDER_FIELDS = {
-    "customer_name", "customer_code", "credit_limit", "available_limit",
-    "overdue_title_count", "average_overdue_days", "largest_purchase",
-    "last_purchase", "seller", "supervisor",
-}
-
-
 class CreditRecordQueryMixin:
     permission_classes = [CreditViewerPermission]
 
     def get_queryset(self):
-        queryset = CreditRecord.objects.filter(snapshot__is_active=True)
-        params = self.request.query_params
-        query = params.get("q", "").strip()
-        if query:
-            queryset = queryset.filter(
-                Q(customer_code__icontains=query)
-                | Q(customer_name__icontains=query)
-                | Q(document__icontains=query)
-            )
-        for parameter, lookup in {
-            "seller": "seller__iexact",
-            "supervisor": "supervisor__iexact",
-            "establishment": "establishments__icontains",
-        }.items():
-            value = params.get(parameter, "").strip()
-            if value:
-                queryset = queryset.filter(**{lookup: value})
-        ordering = params.get("ordering", "customer_name").strip()
-        field = ordering.lstrip("-")
-        if field not in ORDER_FIELDS or ordering.count("-") > 1 or ("-" in ordering and not ordering.startswith("-")):
-            raise ValidationError({"ordering": "Campo de ordenação inválido."})
-        return queryset.order_by(ordering, "pk")
+        try:
+            return credit_records(self.request.query_params)
+        except ValueError as exc:
+            raise ValidationError({"ordering": str(exc)}) from exc
 
 
 class CreditRecordListView(CreditRecordQueryMixin, generics.ListAPIView):
@@ -80,3 +53,27 @@ class CreditStatusView(APIView):
             "loaded_at": snapshot.imported_at,
             "source": snapshot.source,
         })
+
+
+class CreditFilterOptionsView(APIView):
+    permission_classes = [CreditViewerPermission]
+
+    def get(self, request):
+        try:
+            browse = request.query_params.get("browse") == "1"
+            offset = int(request.query_params.get("offset", "0")) if browse else 0
+            if offset < 0 or offset > 100000:
+                raise ValueError("Posição de opções inválida.")
+            options, has_more = credit_filter_suggestions(
+                request.query_params,
+                request.query_params.get("field", ""),
+                request.query_params.get("term", ""),
+                limit=100 if browse else 10,
+                offset=offset,
+                browse=browse,
+            )
+        except ValueError as exc:
+            raise ValidationError({"field": str(exc)}) from exc
+        response = Response({"options": options, "has_more": has_more})
+        response["Cache-Control"] = "private, no-store"
+        return response

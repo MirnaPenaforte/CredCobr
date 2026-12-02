@@ -7,7 +7,7 @@
   <title>{% block title %}CRED-COBR{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=20261124-2">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=20261202-6">
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -24,7 +24,8 @@
       <nav id="main-menu">
         <a href="{% url 'home' %}">Visão geral</a>
         <a href="{% url 'receivable-list' %}">Boletos</a>
-        <a href="{% url 'report-list' %}">Relatórios</a>
+        <a href="{% url 'credit-list' %}">Créditos</a>
+        <a href="{% url 'report-list' %}">Relatórios de cobrança</a>
         {% for state in navigation_states %}<a href="{% url 'state-dashboard' state.code %}">Dashboard {{ state.code }}</a>{% endfor %}
         {% if request.user.role == "administrator" or request.user.is_superuser %}<a href="{% url 'user-list' %}">Usuários</a>{% endif %}
       </nav>

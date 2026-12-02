@@ -17,7 +17,10 @@
       </div>
       {{ form.password.errors }}
     </div>
-    <button class="btn btn-primary" type="submit">Acessar</button>
+    <div class="login-actions">
+      <button class="btn btn-primary" type="submit">Acessar</button>
+      <a class="btn btn-primary" href="{% url 'password-recovery-request' %}">Esqueci minha senha</a>
+    </div>
   </form>
 </section>
 {% endblock %}

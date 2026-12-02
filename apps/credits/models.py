@@ -31,15 +31,18 @@ class CreditRecord(models.Model):
     customer_code = models.CharField(max_length=80, db_index=True)
     customer_name = models.CharField(max_length=180, db_index=True)
     document = models.CharField(max_length=18, db_index=True)
-    credit_limit = models.DecimalField(max_digits=18, decimal_places=2)
-    available_limit = models.DecimalField(max_digits=18, decimal_places=2)
+    credit_limit = models.DecimalField(max_digits=20, decimal_places=4, null=True, blank=True)
+    available_limit = models.DecimalField(max_digits=20, decimal_places=4, null=True, blank=True)
     overdue_title_count = models.PositiveIntegerField()
-    average_overdue_days = models.PositiveIntegerField()
-    largest_purchase = models.DecimalField(max_digits=18, decimal_places=2)
+    average_overdue_days = models.DecimalField(max_digits=38, decimal_places=6)
+    largest_overdue_days = models.PositiveIntegerField(null=True, blank=True)
+    largest_purchase = models.DecimalField(max_digits=20, decimal_places=4)
     last_purchase = models.DateField(null=True, blank=True)
     seller = models.CharField(max_length=160, db_index=True)
     supervisor = models.CharField(max_length=160, db_index=True)
     establishments = models.CharField(max_length=500)
+    establishment_code = models.CharField(max_length=80, default="", blank=True)
+    supervisor_code = models.CharField(max_length=80, default="", blank=True)
 
     class Meta:
         constraints = [
