@@ -20,6 +20,7 @@ from apps.processing.services import (
     classify_overdue_days,
 )
 from apps.receivables.models import Receivable
+from apps.receivables.query import for_collection
 from apps.reports.models import ReportExecution
 from apps.reports.retention import supersede_old_reports
 
@@ -50,6 +51,7 @@ TITLE_HEADERS = [
     "Juros ao dia", "Status na origem", "Vendedor", "Código do agente",
     "Estabelecimento de origem", "Código do estabelecimento",
     "Gestor responsável", "Status da cobrança", "Previsão de pagamento", "Última interação",
+    "Supervisor", "Observações",
 ]
 
 
@@ -61,7 +63,7 @@ def _reports_dir() -> Path:
 
 def _state_items(state: State) -> list[Receivable]:
     return list(
-        exclude_hidden_customers(Receivable.objects.filter(company__state=state))
+        exclude_hidden_customers(for_collection(Receivable.objects.filter(company__state=state)))
         .select_related("company__state", "customer__economic_group", "operator", "collection_status")
         .prefetch_related("interactions")
         .order_by("due_date", "id")
@@ -85,6 +87,7 @@ def _title_row(item: Receivable, days: int, band_label: str) -> list[object]:
         collection.get_status_display() if collection else "Pendente",
         collection.expected_payment_date if collection else None,
         last_interaction.created_at.replace(tzinfo=None) if last_interaction else None,
+        item.supervisor, item.source_observation,
     ]
 
 

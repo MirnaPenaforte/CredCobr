@@ -2,7 +2,7 @@
 
 ## Objetivo e fonte
 
-O relatório de créditos usa como fonte de verdade `DMD.dbo.VW_DASH_FIN_BOL_B_`. A view de cobrança `dbo.VW_FIN_BOL_A` permanece separada. A planilha `Relacao_Clientes.xlsx` foi usada para construir as primeiras versões e é apenas referência histórica; seus nomes e sua granularidade não substituem os da view.
+O relatório de créditos usa como fonte de verdade `DMD.dbo.VW_DASH_FIN_BOL_B_`. A cobrança usa separadamente `DMD.dbo.VW_DASH_FIN_BOL_A_`. A planilha `Relacao_Clientes.xlsx` foi usada para construir as primeiras versões e é apenas referência histórica; seus nomes e sua granularidade não substituem os da view.
 
 ## Contrato vigente: view de crédito
 
@@ -65,7 +65,7 @@ Nomes abaixo são exatamente os cabeçalhos da planilha histórica. A implementa
 
 ### Notas de planejamento anteriores à integração
 
-- `apps/imports/tasks.py` usa `LEGACY_DATABASE_VIEW`; o `.env` local define `VW_FIN_BOL_A`. Essa consulta continua destinada exclusivamente aos **títulos de cobrança**.
+- `apps/imports/tasks.py` usa `LEGACY_DATABASE_VIEW`; o `.env` local define `VW_DASH_FIN_BOL_A_`. Essa consulta continua destinada exclusivamente aos **títulos de cobrança**.
 - Os filtros atuais por ano de emissão do título e por nome de cliente são específicos da cobrança. A Sprint 2 deve criar leitura própria para créditos **a partir da planilha de referência**, por meio de um contrato de fonte que permita trocar o adaptador quando a view estiver pronta, mantendo o fluxo de boletos intacto.
 - `Customer` e `Receivable` não representam hoje uma posição de crédito por cliente e associação comercial. A Sprint 2 deve definir estrutura de leitura própria ou adaptação explícita, sem armazenar limite de crédito como valor de boleto. Dados pessoais da planilha não devem ser versionados em fixtures ou testes; usar exemplos sintéticos.
 
@@ -111,7 +111,7 @@ Nomes abaixo são exatamente os cabeçalhos da planilha histórica. A implementa
 ## Verificação no banco real em 02/12/2026
 
 - Conexão com o banco SQL Server `DMD` pelo usuário configurado em `DB_USER` funcionou a partir do container de coleta.
-- `dbo.VW_FIN_BOL_A`, configurada em `LEGACY_DATABASE_VIEW` para cobrança, tem 21 colunas e permissão `SELECT`. **Não contém colunas de observação nem supervisor.** A outra view visível, `dbo.VW_DASH_FIN_BOL_A_`, também não contém esses campos. Nenhuma configuração ou coleta de cobrança foi alterada.
+- A view de cobrança usada anteriormente, `dbo.VW_FIN_BOL_A`, tinha 21 colunas e não continha observação nem supervisor. A configuração passou a apontar para `dbo.VW_DASH_FIN_BOL_A_`, que inclui `Supervisor`, `Observacao` e `Status_Documento`; o esquema observado está em [inventario-views-cobranca-2026-12-03.md](inventario-views-cobranca-2026-12-03.md). A leitura completa da nova view ainda precisa ser confirmada quando houver acesso à rede do SQL Server.
 - A permissão de `SELECT` em `dbo.VW_DASH_FIN_BOL_B_` passou a funcionar para `multifoco` em `NOVA-BD02`/`DMD`: `SELECT TOP (1) *` retornou uma linha e 15 colunas. Os nomes observados são `Cod. Cliente`, `Razão Social`, `CNPJ`, `Cod. Estabelecimento`, `Estabelecimento`, `Limite de Crédito`, `Limite Disponível`, `Cod. Vendedor`, `Cod. Supervisor`, `Supervisor`, `Qtd. Parcelas Atrasadas`, `Média Dias Atraso`, `Maior Atraso (Dias)`, `Maior Valor Compra` e `Data Última Compra`. Os valores dos clientes não foram expostos neste teste.
 - `DatabaseCreditSource` e `python manage.py load_credit_view --check-only` consultam a view própria, exigem as 15 colunas atuais e validam os tipos SQL antes de ler dados. A conferência da view inteira passou com 28.357 linhas. A carga normal ativa a posição somente após validação completa e preserva a posição anterior em caso de falha. `CREDIT_DATABASE_VIEW` pode sobrescrever o nome da view de créditos sem alterar `LEGACY_DATABASE_VIEW`.
 - A posição local foi ativada da view em 02/12/2026 com 28.357 linhas (snapshot 2). A posição anterior da planilha permanece inativa para histórico; a página `/credits/` e a API `/api/credits/` responderam com a posição da view.

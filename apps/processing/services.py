@@ -11,6 +11,7 @@ from django.db.models import QuerySet
 
 from apps.collections.models import PaymentAgreement, PaymentPromise
 from apps.receivables.models import Receivable
+from apps.receivables.query import COLLECTIBLE_STATUSES
 
 
 class OverdueBand(StrEnum):
@@ -56,13 +57,13 @@ def classify_receivables(receivables: Iterable[Receivable], reference_date: date
             overdue_days=days,
             band=classify_overdue_days(days),
         )
-        for receivable in receivables
+        for receivable in receivables if receivable.is_current and receivable.financial_status in COLLECTIBLE_STATUSES
         for days in [calculate_receivable_overdue_days(receivable, reference_date)]
     ]
 
 
 def _items(receivables: Iterable[Receivable] | QuerySet[Receivable]) -> list[Receivable]:
-    return list(receivables)
+    return [item for item in receivables if item.is_current and item.financial_status in COLLECTIBLE_STATUSES]
 
 
 def calculate_indicators(receivables: Iterable[Receivable], reference_date: date) -> dict[str, object]:
@@ -108,7 +109,8 @@ def calculate_overdue_bands(receivables: Iterable[Receivable], reference_date: d
 def consolidate_by_state(receivables: Iterable[Receivable], reference_date: date) -> dict[str, dict[str, object]]:
     grouped: dict[str, list[Receivable]] = defaultdict(list)
     for receivable in receivables:
-        grouped[receivable.company.state.code].append(receivable)
+        if receivable.is_current and receivable.financial_status in COLLECTIBLE_STATUSES:
+            grouped[receivable.company.state.code].append(receivable)
     return {state: calculate_indicators(items, reference_date) for state, items in grouped.items()}
 
 
@@ -144,13 +146,14 @@ def _eligible_debtor_receivables(receivables: Iterable[Receivable], reference_da
     """
     items = list(receivables)
     customers_with_current_commitment = {
-        item.customer_id for item in items if _commitment_is_current(item, reference_date)
+        item.customer_id for item in items if item.is_current and _commitment_is_current(item, reference_date)
     }
     cutoff = reference_date - timedelta(days=30)
     return [
         item for item in items
         if item.customer_id not in customers_with_current_commitment
         and item.due_date < cutoff
+        and item.is_current
         and item.financial_status in {item.FinancialStatus.OPEN, item.FinancialStatus.PARTIALLY_PAID}
         and item.balance_with_interest > 0
     ]
@@ -208,7 +211,7 @@ def top_customers_by_group(
     totals: dict[int, Decimal] = defaultdict(lambda: Decimal("0"))
     names: dict[int, str] = {}
     for item in receivables:
-        if item.customer.economic_group_id == group_id:
+        if item.is_current and item.financial_status in COLLECTIBLE_STATUSES and item.customer.economic_group_id == group_id:
             totals[item.customer_id] += item.outstanding_amount
             names[item.customer_id] = item.customer.name
     return [

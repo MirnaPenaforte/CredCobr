@@ -37,11 +37,27 @@ def _column(columns: set[str], *candidates: str, required: bool = True) -> str |
 
 def build_legacy_query(columns: set[str]) -> str:
     """Build a normalized SELECT for both the old and the new BI view layouts."""
-    title = _column(columns, "Num_Documento", "Cod_Documento")
-    installment = _column(columns, "boleto_pacela", "boleto_parcela", "Par_Documento")
+    title = _column(columns, "Cod_Documento", "Num_Documento")
+    combined_installment = _column(columns, "boleto_pacela", "boleto_parcela", required=False)
+    document_number = _column(columns, "Num_Documento", required=False)
+    parcel = _column(columns, "Par_Documento", required=False)
+    if combined_installment:
+        installment = f"CAST({combined_installment} AS varchar(30))"
+    elif document_number and parcel:
+        installment = f"CONCAT(LTRIM(RTRIM(CAST({document_number} AS varchar(15)))), LTRIM(RTRIM(CAST({parcel} AS varchar(1)))))"
+    else:
+        installment = f"CAST({_column(columns, 'Par_Documento')} AS varchar(30))"
     document = _column(columns, "CNPJ", "Cgc_Cpf")
     group_name = _column(columns, "Gp_Cliente", "Des_GrpCli")
-    establishment = _column(columns, "Estabecimento", "Estabelecimento", "Cod_Estabe")
+    establishment = _column(columns, "Estabecimento", "Estabelecimento", required=False)
+    if establishment:
+        company = f"CAST({establishment} AS varchar(160))"
+    else:
+        establishment_code = _column(columns, "Cod_Estabe")
+        company = (
+            f"CASE {establishment_code} WHEN 0 THEN 'NOVA PE' WHEN 1 THEN 'NOVA CE' "
+            "WHEN 3 THEN 'NOVA MULT' WHEN 4 THEN 'NOVA BA' END"
+        )
     source_reference = _column(columns, "Cod_Documento", "Num_Documento")
     customer_name = _column(columns, "Razao_Social")
     due_date = _column(columns, "Dat_Vencimento")
@@ -50,12 +66,17 @@ def build_legacy_query(columns: set[str]) -> str:
     def optional(*candidates: str, default: str = "''") -> str:
         return _column(columns, *candidates, required=False) or default
 
+    supervisor = _column(columns, "Supervisor", required=False)
+    observation = _column(columns, "Observacao", required=False)
+    supervisor_select = f"COALESCE(CAST({supervisor} AS varchar(160)), '')" if supervisor else "NULL"
+    observation_select = f"COALESCE(CAST({observation} AS varchar(max)), '')" if observation else "NULL"
+
     return f"""SELECT
     CAST({title} AS varchar(100)) AS title_number,
-    CAST({installment} AS varchar(30)) AS installment,
+    {installment} AS installment,
     CAST({document} AS varchar(80)) AS customer_identifier,
     CAST({_column(columns, 'Razao_Social')} AS varchar(180)) AS customer_name,
-    CAST({establishment} AS varchar(160)) AS company,
+    {company} AS company,
     CAST({_column(columns, 'UF')} AS varchar(2)) AS state,
     {_column(columns, 'Vlr_Documento')} AS original_amount,
     {_column(columns, 'Vlr_Atual')} AS outstanding_amount,
@@ -76,8 +97,10 @@ def build_legacy_query(columns: set[str]) -> str:
     CAST({optional('Cod_GrpCli')} AS varchar(40)) AS economic_group_code,
     CAST({optional('Cod_Agente')} AS varchar(40)) AS agent_code,
     CAST({optional('Cod_EstOri')} AS varchar(40)) AS origin_establishment_code,
-    CAST({optional('Cod_Estabe')} AS varchar(40)) AS establishment_code
-FROM {LEGACY_DATABASE_VIEW}
+    CAST({optional('Cod_Estabe')} AS varchar(40)) AS establishment_code,
+    {supervisor_select} AS supervisor,
+    {observation_select} AS source_observation
+FROM [dbo].[{LEGACY_DATABASE_VIEW}]
 WHERE CONVERT(date, {issued_at}, 101) >= DATEFROMPARTS({LEGACY_COLLECTION_YEAR}, 1, 1)
   AND CONVERT(date, {issued_at}, 101) < DATEFROMPARTS({NEXT_COLLECTION_YEAR}, 1, 1)
   AND UPPER(LTRIM(RTRIM({customer_name}))) NOT IN (N'REDE S.O.S EDUARDO', N'REDE KEKA')"""
@@ -86,8 +109,9 @@ WHERE CONVERT(date, {issued_at}, 101) >= DATEFROMPARTS({LEGACY_COLLECTION_YEAR},
 LEGACY_COLUMNS = {
     "Dias_Atraso", "Dat_Vencimento", "Dat_Emissao", "Vlr_Documento", "Per_Juros",
     "Ao_Dia", "Vlr_Jrs+Mult", "Vlr_Atual", "Status_Documento", "Num_Documento",
-    "Cod_Documento", "Par_Documento", "Cgc_Cpf", "Razao_Social", "UF", "Vendedor",
-    "Cod_GrpCli", "Des_GrpCli", "Cod_Agente", "Cod_EstOri", "Cod_Estabe",
+    "Cod_Documento", "Par_Documento", "Cgc_Cpf", "Codigo", "Razao_Social", "UF",
+    "Vendedor", "Supervisor", "Cod_GrpCli", "Des_GrpCli", "Cod_Agente",
+    "Cod_EstOri", "Cod_Estabe", "Observacao",
 }
 DEFAULT_LEGACY_QUERY = build_legacy_query(LEGACY_COLUMNS)
 
@@ -100,7 +124,9 @@ def _run_adapter(source: str, adapter: Any) -> dict[str, object]:
     )
     try:
         records = adapter.fetch()
-        imported = persist_records(records)
+        imported = persist_records(
+            records, snapshot_batch=batch if source == ImportBatch.Source.LEGACY else None,
+        )
         batch.total_rows = len(records)
         batch.imported_rows = imported
         batch.status = ImportBatch.Status.COMPLETED

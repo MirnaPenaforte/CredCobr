@@ -24,6 +24,11 @@ REQUIRED_HEADERS = {
     "estado", "valor_original", "saldo_em_aberto", "vencimento",
 }
 
+SOURCE_FINANCIAL_STATUSES = {
+    "A": Receivable.FinancialStatus.OPEN,
+    "Q": Receivable.FinancialStatus.PAID,
+}
+
 
 @dataclass(frozen=True, slots=True)
 class ImportResult:
@@ -78,7 +83,9 @@ def normalize_mapping(row: dict[str, Any]) -> NormalizedReceivableRecord:
 
 
 @transaction.atomic
-def persist_records(records: Iterable[NormalizedReceivableRecord]) -> int:
+def persist_records(
+    records: Iterable[NormalizedReceivableRecord], *, snapshot_batch: ImportBatch | None = None,
+) -> int:
     unique_records: dict[tuple[str, str, str, str], NormalizedReceivableRecord] = {}
     for record in records:
         if record.state not in {"CE", "BA", "PE"}:
@@ -88,6 +95,18 @@ def persist_records(records: Iterable[NormalizedReceivableRecord]) -> int:
         unique_records[(record.state, record.company, record.title_number, record.installment)] = record
 
     normalized = [record for record in unique_records.values() if not is_hidden_customer_name(record.customer_name)]
+    source_statuses = {record.source_status.strip().upper() for record in normalized}
+    unknown_statuses = source_statuses - {"", *SOURCE_FINANCIAL_STATUSES}
+    if unknown_statuses:
+        raise ValueError(f"Status_Documento desconhecido: {', '.join(sorted(unknown_statuses))}")
+    if "" in source_statuses and len(source_statuses) > 1:
+        raise ValueError("Status_Documento ausente em parte da carga")
+    if snapshot_batch is not None:
+        if not normalized:
+            raise ValueError("A carga da view não retornou boletos válidos; a posição anterior foi preservada")
+        if "" in source_statuses:
+            raise ValueError("Status_Documento é obrigatório na carga da view")
+    sync_financial_status = bool(source_statuses - {""})
     state_codes = {record.state for record in normalized}
     State.objects.bulk_create(
         [State(code=code, name=code) for code in state_codes],
@@ -154,9 +173,17 @@ def persist_records(records: Iterable[NormalizedReceivableRecord]) -> int:
     update_fields = [
         "customer", "original_amount", "term_days", "interest_rate", "daily_interest_amount",
         "balance_with_interest", "interest_amount", "penalty_amount", "outstanding_amount",
-        "issued_at", "due_date", "source_overdue_days", "source_reference", "source_status",
+        "issued_at", "due_date", "source_overdue_days", "source_reference",
         "seller", "agent_code", "origin_establishment_code", "establishment_code", "updated_at",
     ]
+    if sync_financial_status:
+        update_fields.extend(("source_status", "financial_status"))
+    if any(record.supervisor is not None for record in normalized):
+        update_fields.append("supervisor")
+    if any(record.source_observation is not None for record in normalized):
+        update_fields.append("source_observation")
+    if snapshot_batch is not None:
+        update_fields.extend(("is_current", "last_seen_import"))
     for start in range(0, len(normalized), 1000):
         batch = normalized[start:start + 1000]
         Receivable.objects.bulk_create(
@@ -178,8 +205,15 @@ def persist_records(records: Iterable[NormalizedReceivableRecord]) -> int:
                     due_date=record.due_date,
                     source_overdue_days=record.source_overdue_days,
                     source_reference=record.source_reference,
-                    source_status=record.source_status,
+                    source_status=record.source_status.strip().upper(),
+                    financial_status=SOURCE_FINANCIAL_STATUSES.get(
+                        record.source_status.strip().upper(), Receivable.FinancialStatus.OPEN,
+                    ),
+                    is_current=True,
+                    last_seen_import=snapshot_batch,
                     seller=record.seller,
+                    supervisor=record.supervisor or "",
+                    source_observation=record.source_observation or "",
                     agent_code=record.agent_code,
                     origin_establishment_code=record.origin_establishment_code,
                     establishment_code=record.establishment_code,
@@ -190,6 +224,10 @@ def persist_records(records: Iterable[NormalizedReceivableRecord]) -> int:
             update_conflicts=True,
             unique_fields=["company", "title_number", "installment"],
             update_fields=update_fields,
+        )
+    if snapshot_batch is not None:
+        Receivable.objects.filter(is_current=True).exclude(last_seen_import=snapshot_batch).update(
+            is_current=False, updated_at=timezone.now(),
         )
     return len(normalized)
 

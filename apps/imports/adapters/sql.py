@@ -87,6 +87,8 @@ class LegacySqlAdapter:
             agent_code=LegacySqlAdapter._text(row[23]) if len(row) > 23 else "",
             origin_establishment_code=LegacySqlAdapter._text(row[24]) if len(row) > 24 else "",
             establishment_code=LegacySqlAdapter._text(row[25]) if len(row) > 25 else "",
+            supervisor=LegacySqlAdapter._text(row[26]) if len(row) > 26 and row[26] is not None else None,
+            source_observation=LegacySqlAdapter._text(row[27]) if len(row) > 27 and row[27] is not None else None,
         )
 
     def fetch(self) -> list[NormalizedReceivableRecord]:
@@ -114,7 +116,7 @@ class LegacySqlAdapter:
             with connection.cursor() as cursor:
                 query = self.query
                 if not query:
-                    cursor.execute(f"SELECT TOP 0 * FROM {self.schema_view}")
+                    cursor.execute(f"SELECT TOP 0 * FROM [dbo].[{self.schema_view}]")
                     columns = {str(item[0]) for item in cursor.description}
                     query = self.query_builder(columns)
                     self._validate_query(query)

@@ -102,17 +102,20 @@ PostgreSQL, Redis, mídia e relatórios; reiniciar ou reconstruir os contêinere
 não remove os volumes.
 
 Depois de configurar e validar SQL Server, SMTP e destinatários, ative a
-coleta diária e as tarefas agendadas:
+coleta automática e as tarefas agendadas:
 
 ```bash
 docker compose -f compose.production.yml up -d beat
 ```
 
-O Beat dispara diariamente às 07:00 (`America/Sao_Paulo`): importa do
-SQL Server, gera os seis relatórios (CE/BA/PE, vencidos/a vencer) e envia
-os e-mails configurados. Se a coleta não trouxer dados, algum relatório
-falhar ou o envio não for concluído, a tarefa registra falha. Apenas a
-versão mais recente de cada estado e tipo permanece disponível.
+O Beat importa a posição completa do SQL Server e regenera os seis relatórios
+(CE/BA/PE, vencidos/a vencer) a cada quatro horas, às 00:00, 04:00, 08:00,
+12:00, 16:00 e 20:00 (`America/Sao_Paulo`). Essa rotina não envia e-mails.
+Às 07:00, uma tarefa separada envia os relatórios uma única vez no dia,
+somente quando a carga mais recente e os seis arquivos do dia estão concluídos.
+Uma carga vazia, inválida ou sem acesso ao SQL Server preserva a última posição
+local e não gera relatórios nem e-mails. Apenas a versão mais recente de cada
+estado e tipo permanece disponível.
 
 ## 4. Backup local
 
