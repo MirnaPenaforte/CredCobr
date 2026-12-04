@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from collections import defaultdict
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -29,6 +30,7 @@ from apps.imports.tasks import collect_from_legacy_database
 from apps.notifications.models import Notification
 from apps.processing.services import calculate_receivable_overdue_days
 from apps.receivables.models import Receivable
+from apps.receivables.query import COLLECTIBLE_STATUSES, for_collection
 from apps.reports.models import ReportExecution
 from shared.dates import format_date, parse_date
 
@@ -97,12 +99,14 @@ def _state_rankings(queryset, reference_date: date) -> tuple[list[dict[str, obje
     current_promises = PaymentPromise.objects.filter(
         status=PaymentPromise.Status.PENDING,
         promised_date__gte=reference_date,
+        receivable__is_current=True,
     ).values("receivable__customer_id")
     overdue_installments = AgreementInstallment.objects.filter(
         agreement_id=OuterRef("pk"), due_date__lt=reference_date, paid_at__isnull=True,
     )
     current_agreements = PaymentAgreement.objects.filter(
         status=PaymentAgreement.Status.ACTIVE,
+        receivable__is_current=True,
     ).annotate(has_overdue=Exists(overdue_installments)).filter(
         has_overdue=False,
     ).values("receivable__customer_id")
@@ -149,11 +153,11 @@ def _parse_report_date(value: str) -> date | None:
 @login_required
 def home(request):
     reference_date = timezone.localdate()
-    receivables = filter_by_state_scope(Receivable.objects.all(), request.user)
+    receivables = filter_by_state_scope(for_collection(Receivable.objects.all()), request.user)
     indicators, by_state, overdue_bands = _dashboard_totals(receivables, reference_date)
-    promises = filter_by_state_scope(PaymentPromise.objects.all(), request.user, field="receivable__company__state")
+    promises = filter_by_state_scope(PaymentPromise.objects.filter(receivable__is_current=True, receivable__financial_status__in=COLLECTIBLE_STATUSES), request.user, field="receivable__company__state")
     state_comparison = [{"state": code, "delinquency": str(by_state.get(code, {}).get("delinquency_percentage", 0))} for code in ("CE", "BA", "PE")]
-    agreements = filter_by_state_scope(PaymentAgreement.objects.all(), request.user, field="receivable__company__state").filter(created_by__role="manager").count()
+    agreements = filter_by_state_scope(PaymentAgreement.objects.filter(receivable__is_current=True, receivable__financial_status__in=COLLECTIBLE_STATUSES), request.user, field="receivable__company__state").filter(created_by__role="manager").count()
     latest_import = ImportBatch.objects.filter(
         source=ImportBatch.Source.LEGACY,
         status=ImportBatch.Status.COMPLETED,
@@ -210,7 +214,7 @@ def update_database(request):
 def state_dashboard(request, code: str):
     reference_date = timezone.localdate()
     state = get_object_or_404(State, code=code.upper())
-    receivables = filter_by_state_scope(Receivable.objects.all(), request.user).filter(company__state=state)
+    receivables = filter_by_state_scope(for_collection(Receivable.objects.all()), request.user).filter(company__state=state)
     indicators, _, _ = _dashboard_totals(receivables, reference_date)
     groups, general_customers = _state_rankings(receivables, reference_date)
     return render(request, "dashboard/state.html", {
@@ -237,7 +241,7 @@ def _apply_maturity_filter(queryset, maturity: str):
 @login_required
 def receivable_list(request):
     queryset = filter_by_state_scope(
-        Receivable.objects.select_related("company__state", "customer__economic_group", "operator", "collection_status").prefetch_related("interactions", "payment_promises"),
+        for_collection(Receivable.objects.select_related("company__state", "customer__economic_group", "operator", "collection_status").prefetch_related("interactions", "payment_promises")),
         request.user,
     )
     query = request.GET.get("q", "").strip()
@@ -277,19 +281,41 @@ def receivable_list(request):
         interest_amount=Sum("interest_amount", filter=Q(due_date__lt=date.today() - timedelta(days=4))),
         balance_with_interest=Sum("balance_with_interest", filter=Q(due_date__lt=date.today() - timedelta(days=4))),
         has_agreement=Exists(PaymentAgreement.objects.filter(
-            receivable__customer_id=OuterRef("customer_id"), status=PaymentAgreement.Status.ACTIVE,
+            receivable__customer_id=OuterRef("customer_id"), receivable__is_current=True,
+            receivable__financial_status__in=COLLECTIBLE_STATUSES, status=PaymentAgreement.Status.ACTIVE,
         )),
         has_promise=Exists(CollectionStatus.objects.filter(
             receivable__customer_id=OuterRef("customer_id"),
+            receivable__is_current=True, receivable__financial_status__in=COLLECTIBLE_STATUSES,
             status=CollectionStatus.Status.PROMISE,
         )),
         has_negotiation=Exists(CollectionStatus.objects.filter(
             receivable__customer_id=OuterRef("customer_id"),
+            receivable__is_current=True, receivable__financial_status__in=COLLECTIBLE_STATUSES,
             status=CollectionStatus.Status.NEGOTIATING,
         )),
     ).order_by("oldest_due_date", "customer__name")
     page = Paginator(customers, 25).get_page(request.GET.get("page"))
+    source_fields = defaultdict(lambda: {"supervisors": set(), "observations": set()})
+    customer_ids = [item["customer_id"] for item in page.object_list]
+    for row in queryset.filter(customer_id__in=customer_ids).values(
+        "customer_id", "supervisor", "source_observation"
+    ).distinct():
+        fields = source_fields[row["customer_id"]]
+        if row["supervisor"] and len(fields["supervisors"]) < 2:
+            fields["supervisors"].add(row["supervisor"])
+        if row["source_observation"] and len(fields["observations"]) < 2:
+            fields["observations"].add(row["source_observation"])
     for item in page.object_list:
+        fields = source_fields[item["customer_id"]]
+        item["supervisor_summary"] = (
+            next(iter(fields["supervisors"])) if len(fields["supervisors"]) == 1
+            else "Vários — ver boletos" if fields["supervisors"] else ""
+        )
+        item["observation_summary"] = (
+            next(iter(fields["observations"])) if len(fields["observations"]) == 1
+            else "Várias — ver boletos" if fields["observations"] else ""
+        )
         due_days = (date.today() - item["oldest_due_date"]).days if item["oldest_due_date"] < date.today() else 0
         urgent_days = due_days
         if 5 <= urgent_days <= 10:
@@ -306,8 +332,8 @@ def receivable_list(request):
     return render(request, "receivables/list.html", {
         "page": page, "states": _visible_states(request.user), "query": query, "filters": filters,
         "companies": scoped_companies,
-        "groups": EconomicGroup.objects.filter(customers__receivables__company__in=scoped_companies).distinct(),
-        "operators": request.user.__class__.objects.filter(assigned_receivables__company__in=scoped_companies).distinct(),
+        "groups": EconomicGroup.objects.filter(customers__receivables__company__in=scoped_companies, customers__receivables__is_current=True, customers__receivables__financial_status__in=COLLECTIBLE_STATUSES).distinct(),
+        "operators": request.user.__class__.objects.filter(assigned_receivables__company__in=scoped_companies, assigned_receivables__is_current=True, assigned_receivables__financial_status__in=COLLECTIBLE_STATUSES).distinct(),
         "collection_statuses": CollectionStatus.Status.choices,
     })
 
@@ -316,16 +342,22 @@ def receivable_list(request):
 def customer_receivables_detail(request, pk: int):
     customer = get_object_or_404(exclude_hidden_customers(Customer.objects.all(), relation=None), pk=pk)
     receivables = filter_by_state_scope(
-        Receivable.objects.select_related("company__state", "collection_status").prefetch_related("payment_promises", "agreements").filter(customer=customer),
+        for_collection(Receivable.objects.select_related("company__state", "collection_status").prefetch_related("payment_promises", "agreements").filter(customer=customer)),
         request.user,
     ).order_by("due_date", "id")
     promise_operations = filter_by_state_scope(
-        PaymentPromise.objects.select_related("receivable", "created_by").filter(receivable__customer=customer),
+        PaymentPromise.objects.select_related("receivable", "created_by").filter(
+            receivable__customer=customer, receivable__is_current=True,
+            receivable__financial_status__in=COLLECTIBLE_STATUSES,
+        ),
         request.user,
         field="receivable__company__state",
     ).order_by("-created_at")
     agreement_operations = filter_by_state_scope(
-        PaymentAgreement.objects.select_related("receivable", "created_by").filter(receivable__customer=customer),
+        PaymentAgreement.objects.select_related("receivable", "created_by").filter(
+            receivable__customer=customer, receivable__is_current=True,
+            receivable__financial_status__in=COLLECTIBLE_STATUSES,
+        ),
         request.user,
         field="receivable__company__state",
     ).order_by("-created_at")
@@ -434,7 +466,7 @@ def customer_receivables_detail(request, pk: int):
 @login_required
 def receivable_detail(request, pk: int):
     queryset = filter_by_state_scope(
-        Receivable.objects.select_related("company__state", "customer").prefetch_related("interactions__user", "payment_promises", "agreements__installments"),
+        for_collection(Receivable.objects.select_related("company__state", "customer").prefetch_related("interactions__user", "payment_promises", "agreements__installments")),
         request.user,
     )
     receivable = get_object_or_404(queryset, pk=pk)

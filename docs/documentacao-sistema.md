@@ -242,7 +242,11 @@ O alerta depende de e-mail cadastrado no usuário responsável e de SMTP configu
 
 ## 10. Relatórios
 
-O sistema produz, por estado, um Excel de cobrança consolidado com abas Resumo, Todas as duplicatas, 3_10, 11_30, 31_59 e 60_plus; e um Excel de títulos a vencer. A coluna "Nome do cliente" não faz parte desses arquivos. Cada execução registra estado, tipo, data de referência, situação, arquivo, checksum, quantidade de linhas e mensagens de erro. Após uma geração concluída, somente a versão mais recente por estado e tipo fica disponível; o histórico de notificações permanece no banco.
+O sistema produz, por estado, um Excel de cobrança consolidado com abas Resumo, Todas as duplicatas, 3_10, 11_30, 31_59 e 60_plus; e um Excel de títulos a vencer. As abas de boletos incluem as colunas **Supervisor** e **Observações**, provenientes de `Supervisor` e `Observacao` da view de cobrança quando disponíveis. A coluna "Nome do cliente" não faz parte desses arquivos. Cada execução registra estado, tipo, data de referência, situação, arquivo, checksum, quantidade de linhas e mensagens de erro. Após uma geração concluída, somente a versão mais recente por estado e tipo fica disponível; o histórico de notificações permanece no banco.
+
+Nas telas de boletos, supervisor e observação aparecem por boleto no detalhe do cliente e no detalhe do título. A lista inicial agrupa boletos por cliente: ela mostra o valor quando é único entre os boletos filtrados e indica **Vários/Várias — ver boletos** quando há valores diferentes. A API de boletos expõe `supervisor` e `source_observation`.
+
+A carga da view de cobrança é uma posição completa. Cada lote concluído marca como atuais os boletos recebidos; os ausentes deixam a posição ativa e não entram nas telas, APIs, indicadores, alertas nem novos relatórios de cobrança. O código `A` permanece em aberto e o código `Q` fica pago e fora da cobrança. Registros antigos são preservados apenas para histórico. Cargas vazias ou com status desconhecido falham sem substituir a última posição válida.
 
 Comandos úteis:
 
@@ -307,11 +311,12 @@ Todas as APIs usam autenticação de sessão e exigem usuário autenticado.
 
 | Horário | Tarefa | Função |
 | --- | --- | --- |
+| 00:00, 04:00, 08:00, 12:00, 16:00, 20:00 | `refresh_collection_reports` | Importa a posição completa da view e regenera os seis Excel; não envia e-mails. Uma carga vazia ou inválida preserva a última posição e impede a geração. |
 | 06:00 | `verify_expired_promises` | Verifica promessas e acordos descumpridos. |
-| 07:00 | `run_full_collection_pipeline` | Importa dados, gera seis relatórios e envia e-mails; falhas de coleta ou geração impedem o envio. |
+| 07:00 | `send_daily_report_email` | Envia os relatórios uma vez ao dia, somente se a última carga do dia e os seis Excel correspondentes estiverem concluídos. |
 | 23:00 | `run_daily_backup` | Rotina local; desativada na configuração de produção. |
 
-Os horários seguem `America/Sao_Paulo`. Em produção, o backup completo de PostgreSQL, mídia e relatórios usa o serviço dedicado do Compose descrito em [deploy-vps.md](deploy-vps.md).
+Os horários seguem `America/Sao_Paulo`. `run_full_collection_pipeline` permanece disponível para execução manual, com carga, geração e envio. Em produção, o backup completo de PostgreSQL, mídia e relatórios usa o serviço dedicado do Compose descrito em [deploy-vps.md](deploy-vps.md).
 
 ## 15. Execução local e Docker
 

@@ -196,6 +196,8 @@ else:
 
 CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", REDIS_URL or "memory://")
 CELERY_TIMEZONE = TIME_ZONE
+CELERY_IMPORTS = ("core.tasks",)
+CELERY_TASK_DEFAULT_QUEUE = "default"
 CELERY_TASK_ALWAYS_EAGER = os.getenv("CELERY_TASK_ALWAYS_EAGER", str(not bool(REDIS_URL)).lower()) == "true"
 CELERY_RESULT_BACKEND = "django-db"
 CELERY_CACHE_BACKEND = "default"
@@ -210,8 +212,13 @@ CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
 from celery.schedules import crontab  # noqa: E402
 
 CELERY_BEAT_SCHEDULE = {
+    "collection-refresh-every-four-hours": {
+        "task": "core.tasks.refresh_collection_reports",
+        "schedule": crontab(hour="0,4,8,12,16,20", minute=0),
+        "options": {"queue": "default"},
+    },
     "morning-collection-pipeline": {
-        "task": "core.tasks.run_full_collection_pipeline",
+        "task": "core.tasks.send_daily_report_email",
         "schedule": crontab(hour=7, minute=0),
         "options": {"queue": "default"},
     },

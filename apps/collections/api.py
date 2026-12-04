@@ -7,6 +7,7 @@ from rest_framework.response import Response
 from apps.accounts.api_permissions import CollectionWritePermission
 from apps.accounts.permissions import filter_by_state_scope
 from apps.receivables.models import Receivable
+from apps.receivables.query import COLLECTIBLE_STATUSES, for_collection
 
 from .models import CollectionStatus
 from .serializers import CollectionInteractionSerializer, CollectionStatusSerializer, PaymentAgreementSerializer, PaymentPromiseSerializer
@@ -14,21 +15,21 @@ from .services import create_agreement, register_interaction, register_payment_p
 
 
 def scoped_receivable(request, pk):
-    return get_object_or_404(filter_by_state_scope(Receivable.objects.all(), request.user), pk=pk)
+    return get_object_or_404(filter_by_state_scope(for_collection(Receivable.objects.all()), request.user), pk=pk)
 
 
 class CollectionListView(generics.ListAPIView):
     serializer_class = CollectionStatusSerializer
 
     def get_queryset(self):
-        return filter_by_state_scope(CollectionStatus.objects.select_related("receivable"), self.request.user)
+        return filter_by_state_scope(CollectionStatus.objects.select_related("receivable").filter(receivable__is_current=True, receivable__financial_status__in=COLLECTIBLE_STATUSES), self.request.user)
 
 
 class CollectionDetailView(generics.RetrieveAPIView):
     serializer_class = CollectionStatusSerializer
 
     def get_queryset(self):
-        return filter_by_state_scope(CollectionStatus.objects.select_related("receivable"), self.request.user)
+        return filter_by_state_scope(CollectionStatus.objects.select_related("receivable").filter(receivable__is_current=True, receivable__financial_status__in=COLLECTIBLE_STATUSES), self.request.user)
 
 
 class CollectionStatusUpdateView(generics.UpdateAPIView):

@@ -4,15 +4,16 @@ from rest_framework import generics
 from apps.accounts.permissions import filter_by_state_scope
 
 from .models import Receivable
+from .query import for_collection
 from .serializers import ReceivableSerializer
 
 
 class ScopedReceivableMixin:
     def get_queryset(self):
         queryset = filter_by_state_scope(
-            Receivable.objects.select_related(
+            for_collection(Receivable.objects.select_related(
                 "company__state", "customer__economic_group", "operator"
-            ),
+            )),
             self.request.user,
         )
         query = self.request.query_params.get("q", "").strip()

@@ -30,10 +30,17 @@ class Receivable(TimestampedModel):
     balance_with_interest = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
     source_status = models.CharField(max_length=20, blank=True)
     seller = models.CharField(max_length=160, blank=True)
+    supervisor = models.CharField(max_length=160, blank=True)
+    source_observation = models.TextField(blank=True)
     agent_code = models.CharField(max_length=40, blank=True)
     origin_establishment_code = models.CharField(max_length=40, blank=True)
     establishment_code = models.CharField(max_length=40, blank=True)
     financial_status = models.CharField(max_length=20, choices=FinancialStatus.choices, default=FinancialStatus.OPEN)
+    is_current = models.BooleanField(default=True, db_index=True)
+    last_seen_import = models.ForeignKey(
+        "imports.ImportBatch", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="seen_receivables",
+    )
     operator = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,

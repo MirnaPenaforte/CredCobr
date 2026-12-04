@@ -14,12 +14,87 @@ from django.utils import timezone
 
 from apps.audit.services import record_audit
 from apps.collections.models import AgreementInstallment, CollectionStatus, PaymentAgreement, PaymentPromise
+from apps.receivables.query import COLLECTIBLE_STATUSES
 from apps.notifications.email import send_commitment_default_alert
 from shared.dates import format_date
 
 from .locking import task_lock
 
 logger = logging.getLogger(__name__)
+
+
+def _collect_and_generate_reports() -> tuple[dict[str, object], dict[str, object]]:
+    from apps.imports.tasks import collect_all_sources
+    from apps.reports.tasks import generate_reports
+
+    collection = collect_all_sources()
+    legacy = collection.get("legacy", {})
+    if legacy.get("status") != "completed" or legacy.get("imported_rows", 0) <= 0:
+        raise RuntimeError("Coleta legada falhou ou não retornou dados; relatórios não foram gerados")
+
+    reports = generate_reports(reference_date=format_date(timezone.localdate()))
+    executions = reports.get("executions", [])
+    if reports.get("count") != 6 or len(executions) != 6 or any(
+        item.get("status") != "completed" for item in executions
+    ):
+        raise RuntimeError("Geração incompleta dos seis relatórios")
+    return collection, reports
+
+
+@shared_task(bind=True, name="core.tasks.refresh_collection_reports")
+def refresh_collection_reports(self: Any) -> dict[str, object]:
+    """Replace the current A/Q position and refresh the six Excel files without e-mail."""
+    logger.info("collection_refresh_started task_id=%s", self.request.id)
+    with task_lock("full_collection_pipeline") as acquired:
+        if not acquired:
+            return {"status": "skipped", "reason": "lock_conflict"}
+        collection, reports = _collect_and_generate_reports()
+    return {
+        "status": "completed", "collection": collection, "reports": reports,
+        "completed_at": timezone.now().isoformat(),
+    }
+
+
+@shared_task(bind=True, name="core.tasks.send_daily_report_email")
+def send_daily_report_email(self: Any) -> dict[str, object]:
+    """Deliver only today's complete reports from the latest successful view load."""
+    from apps.imports.models import ImportBatch
+    from apps.notifications.tasks import send_all_reports
+    from apps.reports.models import ReportExecution
+
+    logger.info("daily_report_email_started task_id=%s", self.request.id)
+    with task_lock("daily_report_email") as acquired:
+        if not acquired:
+            return {"status": "skipped", "reason": "lock_conflict"}
+
+        today = timezone.localdate()
+        latest = ImportBatch.objects.filter(source=ImportBatch.Source.LEGACY).order_by("-id").first()
+        if not latest or latest.status != ImportBatch.Status.COMPLETED or not latest.finished_at or timezone.localdate(latest.finished_at) != today:
+            raise RuntimeError("A carga de cobrança mais recente não foi concluída hoje; e-mails não foram enviados")
+
+        executions = ReportExecution.objects.filter(
+            report_date=today, status=ReportExecution.Status.COMPLETED,
+            overdue_band="", state__isnull=False,
+        ).select_related("state")
+        reports = {(item.state.code, item.report_type): item for item in executions}
+        expected = {
+            (state, report_type)
+            for state in ("CE", "BA", "PE")
+            for report_type in (ReportExecution.Type.STATE_EXCEL, ReportExecution.Type.UPCOMING_EXCEL)
+        }
+        if set(reports) != expected or any(
+            not item.finished_at or item.finished_at < latest.finished_at
+            or not item.file_path or not Path(item.file_path).is_file()
+            for item in reports.values()
+        ):
+            raise RuntimeError("Os seis relatórios da carga mais recente não estão disponíveis; e-mails não foram enviados")
+
+        notification = send_all_reports()
+        if notification.get("total_deliveries", 0) == 0:
+            raise RuntimeError("Nenhum destinatário configurado para envio dos relatórios")
+        if notification.get("failed_deliveries", 0):
+            raise RuntimeError(f"Falha no envio de {notification['failed_deliveries']} relatório(s) por e-mail")
+        return {"status": "completed", "notification": notification, "report_date": today.isoformat()}
 
 
 @shared_task(bind=True, name="core.tasks.run_full_collection_pipeline")
@@ -31,21 +106,9 @@ def run_full_collection_pipeline(self: Any) -> dict[str, object]:
             logger.warning("full_pipeline_skipped task_id=%s reason=lock_conflict", self.request.id)
             return {"status": "skipped", "reason": "lock_conflict"}
 
-        from apps.imports.tasks import collect_all_sources
-        from apps.reports.tasks import generate_reports
         from apps.notifications.tasks import send_all_reports
 
-        collection = collect_all_sources()
-        legacy = collection.get("legacy", {})
-        if legacy.get("status") != "completed" or legacy.get("imported_rows", 0) <= 0:
-            raise RuntimeError("Coleta legada falhou ou não retornou dados; relatórios e e-mails não foram enviados")
-
-        reports = generate_reports(reference_date=format_date(timezone.localdate()))
-        executions = reports.get("executions", [])
-        if reports.get("count") != 6 or len(executions) != 6 or any(
-            item.get("status") != "completed" for item in executions
-        ):
-            raise RuntimeError("Geração incompleta dos seis relatórios; e-mails não foram enviados")
+        collection, reports = _collect_and_generate_reports()
 
         notification = send_all_reports()
         if notification.get("total_deliveries", 0) == 0:
@@ -81,6 +144,7 @@ def verify_expired_promises(self: Any) -> dict[str, object]:
         expired = PaymentPromise.objects.select_related("receivable").filter(
             promised_date__lt=today,
             status=PaymentPromise.Status.PENDING,
+            receivable__is_current=True,
         )
         count = expired.count()
 
@@ -106,6 +170,8 @@ def verify_expired_promises(self: Any) -> dict[str, object]:
             "agreement__receivable__customer", "agreement__receivable__operator", "agreement__created_by"
         ).filter(
             agreement__status=PaymentAgreement.Status.ACTIVE,
+            agreement__receivable__is_current=True,
+            agreement__receivable__financial_status__in=COLLECTIBLE_STATUSES,
             due_date__lt=today,
             paid_at__isnull=True,
         ).order_by("agreement_id", "due_date")

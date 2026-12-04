@@ -26,7 +26,7 @@ class ReceivableSerializer(serializers.ModelSerializer):
             "company", "state", "original_amount", "interest_amount", "penalty_amount",
             "outstanding_amount", "term_days", "interest_rate", "daily_interest_amount",
             "balance_with_interest", "issued_at", "due_date", "overdue_days", "overdue_band",
-            "source_status", "seller", "agent_code", "origin_establishment_code", "establishment_code",
+            "source_status", "seller", "supervisor", "source_observation", "agent_code", "origin_establishment_code", "establishment_code",
             "financial_status", "operator", "created_at", "updated_at",
         ]
 
